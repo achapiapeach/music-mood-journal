@@ -568,9 +568,11 @@
   table.dt .nm{font-weight:650;color:var(--ink);white-space:nowrap}
 
   .peerlist{display:grid;gap:7px;margin-top:11px}
-  .peer{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:12.5px}
+  .peer{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:12.5px}
+  .peer .who{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
   .peer .nm{font-weight:650;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .peer .sub{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .peer .sub{color:var(--muted);font-size:11.5px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+  .peer .note{display:block;margin-top:2px;color:var(--ink-soft)}
   .peer .x{margin-left:auto;font-size:11px;color:var(--muted);flex:none;padding:3px 7px;border-radius:7px}
   .peer .x:hover{background:var(--surface-2);color:#c0554a}
 
@@ -4990,9 +4992,9 @@
       box.innerHTML = '<div class="empty" style="padding:16px">아직 불러온 파일이 없어요.<br>친구가 보낸 파일을 고르면 사람별로 나눠 담습니다.</div>';
     } else {
       box.innerHTML = state.peers.map(function (p, i) {
-        return '<div class="peer"><span class="nm">' + esc(p.nickname || p.code) + '</span>' +
+        return '<div class="peer"><div class="who"><span class="nm">' + esc(p.nickname || p.code) + '</span>' +
           '<span class="sub">' + num(p.entries.length) + '곡 · ' + esc(p.code) + (p.demo ? ' · 예시' : '') +
-          (p.note ? '<br><span style="color:var(--muted)">' + esc(p.note) + '</span>' : '') + '</span>' +
+          (p.note ? '<span class="note">' + esc(p.note) + '</span>' : '') + '</span></div>' +
           '<button class="x" type="button" data-peer="' + i + '">빼기</button></div>';
       }).join('');
     }
