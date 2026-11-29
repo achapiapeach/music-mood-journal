@@ -13,7 +13,7 @@ quickjs로 실행하므로, 사이트에서 새 파일을 올렸을 때 붙는 �
 
 2) 다른 사람 기록을 친구 기록(JSON)으로 만들기 — 사이트 '데이터' 탭에서 불러오면 됨
    python3 tools/reclassify.py --input ~/Downloads/watch-history.json --kind yt \
-       --participant p_friend1 --out-json data/peer-friend1.json
+       --participant p_friend1 --nickname '참여자 B' --out-json data/peer-friend1.json
 
 3) 통계만 보기
    python3 tools/reclassify.py --input <file> --stats-only
@@ -23,6 +23,8 @@ quickjs로 실행하므로, 사이트에서 새 파일을 올렸을 때 붙는 �
 - dataset만 있는 JSON: {"tracks": [...], ...}
 - 곡 목록: [{"title","artist","count","hours"(선택)}, ...]
 - YouTube Takeout watch-history.json 은 --kind yt 로 넘기면 음악 재생만 추린다.
+- 다른 방식으로 모은 시청 기록(예: {"items": [{"title", "artist_or_channel", "watched_date"}]})은
+  자동으로 알아보고 곡 단위로 묶는다(시각 정보가 없으면 시간대는 '모름'으로 둔다).
 """
 import argparse
 import json
@@ -78,6 +80,8 @@ def load_input(path, kind=None):
         return dataset_from_watch_history(data), None
     if isinstance(data, dict) and 'dataset' in data:
         return data['dataset'], data.get('entries')
+    if isinstance(data, dict) and isinstance(data.get('items'), list):
+        return dataset_from_items(data['items']), None
     if isinstance(data, dict) and 'tracks' in data:
         return data, None
     if isinstance(data, list):
@@ -93,6 +97,32 @@ def norm_hours(h):
     except Exception:
         return None
     return (h + [0] * 24)[:24]
+
+
+def dataset_from_items(items):
+    """{items: [{title, artist_or_channel, watched_date, ...}]} → 곡 단위 묶음.
+
+    화면을 훑어 모은 기록에는 재생 시각이 없다. 그래서 hours 는 비워 두고(시간대 '모름'),
+    대신 가장 마지막에 들은 날짜와 재생 횟수를 남긴다. 같은 곡을 다시 들은 기록도 횟수로 합친다.
+    """
+    agg = OrderedDict()
+    for it in items:
+        title = (it.get('title') or '').strip()
+        if not title:
+            continue
+        artist = (it.get('artist_or_channel') or it.get('channel') or it.get('artist') or '').strip()
+        artist = re.sub(r'\s*-\s*Topic$', '', artist).strip()
+        date = (it.get('watched_date') or it.get('date') or '')[:10]
+        key = (title.lower(), artist.lower())
+        rec = agg.setdefault(key, {'title': title, 'artist': artist, 'count': 0,
+                                  'hours': None, 'last': None, 'platforms': {'youtube': 0}})
+        rec['count'] += 1
+        rec['platforms']['youtube'] += 1
+        if date and (not rec['last'] or date > rec['last']):
+            rec['last'] = date
+    tracks = list(agg.values())
+    return {'version': 2, 'source': 'youtube', 'sample': False, 'tracks': tracks,
+            'plays': sum(t['count'] for t in tracks), 'uniqueTracks': len(tracks)}
 
 
 def dataset_from_tracks(items):
@@ -156,8 +186,9 @@ def build_entries(tracks, results, old_entries=None, participant='p_default'):
     for i, (t, r) in enumerate(zip(tracks, results)):
         prev = old.get(track_key(t.get('title'), t.get('artist'))) or {}
         hours = t.get('hours')
-        peak = r.get('peakHour')
-        if peak is None and isinstance(hours, list) and any(hours):
+        has_time = isinstance(hours, list) and any(hours)
+        peak = r.get('peakHour') if has_time else None
+        if peak is None and has_time:
             peak = max(range(24), key=lambda h: hours[h])
         entry = {
             'id': prev.get('id') or f"auto_{i + 1}",
@@ -174,9 +205,10 @@ def build_entries(tracks, results, old_entries=None, participant='p_default'):
             'memo': '',
             'plays': int(t.get('count') or 1),
             'peakHour': peak,
-            'timeBand': prev.get('timeBand') or ('evening' if peak is None else
-                                                 'dawn' if peak < 6 else 'morning' if peak < 12
-                                                 else 'afternoon' if peak < 18 else 'evening'),
+            'timeBand': '' if not has_time else (prev.get('timeBand') or
+                                                 ('evening' if peak is None else
+                                                  'dawn' if peak < 6 else 'morning' if peak < 12
+                                                  else 'afternoon' if peak < 18 else 'evening')),
             'auto': True,
             'autoRule': r['rule'],
             'status': 'unconfirmed',
@@ -184,7 +216,10 @@ def build_entries(tracks, results, old_entries=None, participant='p_default'):
             'createdAt': prev.get('createdAt') or (t.get('last') or None),
             'sample': False,
         }
-        if not entry['slot']:
+        if not has_time:
+            entry['slot'] = ''       # 재생 시각이 없는 기록은 시간대를 지어내지 않는다
+            entry['timeUnknown'] = True
+        elif not entry['slot']:
             h = peak if peak is not None else 21
             entry['slot'] = 'dawn' if h < 6 else 'morning' if h < 12 else 'afternoon' if h < 18 else 'evening'
         if not entry['date']:
@@ -237,8 +272,11 @@ def dump_seed(path, dataset, entries):
     print(f'→ {path}  ({os.path.getsize(path):,} bytes)')
 
 
-def dump_json(path, dataset, entries, participant):
-    payload = {'participant': {'code': participant}, 'dataset': dataset, 'entries': entries}
+def dump_json(path, dataset, entries, participant, nickname=None):
+    who = {'code': participant}
+    if nickname:
+        who['nickname'] = nickname
+    payload = {'participant': who, 'dataset': dataset, 'entries': entries}
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(payload, f, ensure_ascii=False, indent=1)
     print(f'→ {path}  ({os.path.getsize(path):,} bytes)')
@@ -251,6 +289,7 @@ def main():
     ap.add_argument('--out-seed', help='window.__MMJ_SEED__ JS 파일 경로')
     ap.add_argument('--out-json', help='친구 기록(백업 JSON) 파일 경로')
     ap.add_argument('--participant', default='p_default')
+    ap.add_argument('--nickname', help='친구 기록 파일에 담을 표시 이름 (선택)')
     ap.add_argument('--html', default=None)
     ap.add_argument('--stats-only', action='store_true')
     ap.add_argument('--quiet', action='store_true')
@@ -272,7 +311,7 @@ def main():
         dataset = dict(dataset, createdAt=dataset.get('createdAt') or None)
         dump_seed(a.out_seed, dataset, entries)
     if a.out_json:
-        dump_json(a.out_json, dataset, entries, a.participant)
+        dump_json(a.out_json, dataset, entries, a.participant, a.nickname)
 
 
 if __name__ == '__main__':

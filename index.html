@@ -1000,6 +1000,7 @@
         <span class="card-desc" id="dataScope" style="margin:0"></span>
       </div>
       <p class="card-desc">내 기록과 친구 기록을 합친 통계예요.</p>
+      <div class="chips" id="dataPeopleFilter" style="margin-bottom:6px"></div>
       <div class="stats" id="dataStats"></div>
       <div class="section-label" style="margin:20px 4px 8px">감정 분포</div>
       <div class="kv" id="moodDist"></div>
@@ -1013,6 +1014,9 @@
       <div class="kv" id="slotDist"></div>
       <div class="section-label" style="margin:20px 4px 8px">사람별</div>
       <div class="datatable" id="participantTable"></div>
+      <div class="section-label" style="margin:20px 4px 8px">사람별 감정 분포 (재생 기준)</div>
+      <div class="datatable" id="participantCompare"></div>
+      <p class="list-foot" id="compareNote"></p>
       <p class="list-foot" id="dataNote"></p>
     </div>
 
@@ -1055,6 +1059,7 @@
 
 
 <script src="data/default-records.js"></script>
+<script src="data/peer-records.js"></script>
 <script>
 (function () {
   'use strict';
@@ -1200,6 +1205,7 @@
     reviewIndex: 0,
     reviewAll: false,
     fromSeed: false,
+    dataScope: '',
     seedPersisted: null,
     storageWarned: false,
     seed: null,
@@ -2745,9 +2751,9 @@
       if (parent && moods.indexOf(parent) === -1) moods.push(parent);
     });
     var contexts = Array.isArray(e.contexts) ? e.contexts.filter(function (c) { return !!CONTEXT_BY_ID[c]; }) : [];
-    var slot = 'evening';
+    var slot = '';
     if (e.slot && SLOT_BY_ID[e.slot]) slot = e.slot;
-    else if (e.createdAt && !isNaN(new Date(e.createdAt).getTime())) slot = slotForHour(new Date(e.createdAt).getHours());
+    else if (!e.timeUnknown && e.createdAt && !isNaN(new Date(e.createdAt).getTime())) slot = slotForHour(new Date(e.createdAt).getHours());
     var participant = (opts && opts.participant) ? opts.participant : (typeof e.participant === 'string' ? e.participant : state.profile.code);
     var peakHour = null;
     if (e.peakHour != null && isFinite(Number(e.peakHour))) peakHour = Math.min(23, Math.max(0, Math.round(Number(e.peakHour))));
@@ -2767,6 +2773,7 @@
       plays: Math.max(0, Number(e.plays) || 0),
       peakHour: peakHour,
       timeBand: BAND_BY_ID[e.timeBand] ? e.timeBand : (peakHour != null ? bandForHour(peakHour) : ''),
+      timeUnknown: !!e.timeUnknown,
       auto: !!e.auto,
       autoRule: typeof e.autoRule === 'string' ? e.autoRule.slice(0, 160) : '',
       status: e.status === 'confirmed' ? 'confirmed' : (e.status === 'unconfirmed' ? 'unconfirmed' : (e.auto ? 'unconfirmed' : 'manual')),
@@ -3333,7 +3340,8 @@
       /newsong/i, /워십퍼스/i, /worshipers/i, /투 미니스트리/i, /터닝포인트/i, /소진영/i, /강명식/i, /달빛마을/i,
       /hymn/i, /^gifted$/i, /holy ?ground/i, /happy ?ground/i, /제이워십/i, /jworship/i, /온누리/i, /알레프/i, /aleph/i];
     var T_CCM = [/찬양/i, /주님/i, /예수/i, /은혜/i, /기도/i, /할렐루야/i, /십자가/i, /복음/i, /성령/i, /하나님/i,
-      /worship/i, /hymn/i, /gospel/i, /주 볼 때/i, /왕께/i, /주의 백성/i];
+      /worship/i, /hymn/i, /gospel/i, /주 볼 때/i, /왕께/i, /주의 백성/i,
+      /특송/i, /주일 ?찬양/i, /성전/i, /주를/i, /주와/i, /찬양대/i, /예배/i];
 
     var A_CALMSOUND = [/ø?neheart/i, /ambient/i, /antent/i, /tilekid/i, /rexlity/i, /insensible/i, /solitary clown/i,
       /leadwave/i, /diedlonely/i, /bonjr/i, /hiræth/i, /undreamed/i, /lønelyspirit/i, /nowayout/i, /noahjooda/i,
@@ -3418,8 +3426,8 @@
       /julez/i,
       /gracie abrams/i, /j\.tajor/i, /halsey/i, /djo\b/i, /izi\b/i, /oh jin sung/i, /yoon kwon na/i, /윤권나/i,
       /men's tear/i, /맨스티어/i];
-    var T_SAD = [/이별/i, /눈물/i, /그리움/i, /그리워/i, /후회/i, /미련/i, /슬픔/i, /슬퍼/i, /슬픈/i, /외로/i, /아파/i, /아픈/i,
-      /상처/i, /잘 지내/i, /추억/i, /한숨/i, /떠나/i, /보고 ?싶/i, /사랑했/i, /미안/i, /새벽/i, /비가 ?오/i,
+    var T_SAD = [/이별/i, /눈물/i, /그리움/i, /그리워/i, /후회/i, /미련/i, /슬픔/i, /슬퍼/i, /슬픈/i, /슬프/i, /외로/i, /아파/i, /아픈/i,
+      /헤어지/i, /헤어져/i, /먹먹/i, /울컥/i, /서글/i, /상처/i, /잘 지내/i, /추억/i, /한숨/i, /떠나/i, /보고 ?싶/i, /사랑했/i, /미안/i, /새벽/i, /비가 ?오/i,
       /\bbreak ?up\b/i, /\btears?\b/i, /\bsad\b/i, /\blonely\b/i, /\bgoodbye\b/i, /good ?bye/i, /heartbreak/i,
       /miss you/i, /\balone\b/i, /without you/i, /\bsorry\b/i, /\bfaded?\b/i, /memories/i, /far away/i,
       /\bcry\b/i, /\bpain\b/i, /\bhurt\b/i, /\bempty\b/i, /\bghost\b/i, /\bgood ?night\b/i, /\blast\b/i];
@@ -3475,6 +3483,12 @@
       for (var i = 0; i < list.length; i++) if (list[i].test(text)) return true;
       return false;
     }
+    /* 아티스트 사전은 아티스트 칸과 곡명 양쪽을 따로 본다.
+       유튜브 가사·해석 채널은 아티스트 칸에 채널명이 오고 실연자는 곡명에 있는 경우가 많다.
+       (한 문자열로 이어 붙이면 ^...$ 같은 패턴이 죽으므로 두 칸을 따로 검사한다.) */
+    function anyTrack(list, title, artist) {
+      return any(list, artist) || any(list, title);
+    }
     function peakHourOf(hours) {
       if (!hours || !hours.length) return null;
       var best = -1, bi = null;
@@ -3499,17 +3513,17 @@
     function decide(title, artist, hours, count) {
       var t = String(title || ''), a = String(artist || ''), hay = t + ' ' + a;
       var id, rule;
-      var balladMatch = any(A_BALLAD, a) || any(A_BALLAD, t);
-      var rapMatch = any(A_RAP, a) || any(A_RAP, t) || any(T_RAP, hay);
-      var ccmMatch = any(A_CCM, a) || (!balladMatch && !rapMatch && any(T_CCM, t));
+      var balladMatch = anyTrack(A_BALLAD, t, a);
+      var rapMatch = anyTrack(A_RAP, t, a) || any(T_RAP, hay);
+      var ccmMatch = anyTrack(A_CCM, t, a) || (!balladMatch && !rapMatch && any(T_CCM, t));
 
       if (ccmMatch) {
         id = any(T_CALMSOUND, t) || any(T_CALMSOUND, a) ? 'calm_sleep' : 'calm_pray';
         rule = id === 'calm_sleep' ? '찬양·CCM · 잠들기 전 → 평온 · 잘 때' : '찬양·CCM → 평온 · 기도/휴식';
-      } else if (any(A_CALMSOUND, a) || any(T_CALMSOUND, t)) {
+      } else if (anyTrack(A_CALMSOUND, t, a) || any(T_CALMSOUND, t)) {
         id = any(T_CALMSOUND, t) && /잠|수면|자장|sleep|lullab/i.test(t) ? 'calm_sleep' : 'calm_haze';
         rule = id === 'calm_sleep' ? '수면·잔잔한 연주 → 평온 · 잘 때' : '로파이·앰비언트·연주 → 평온 · 나른함/몽환';
-      } else if (any(A_HARD, a) || any(T_HARD, t)) {
+      } else if (anyTrack(A_HARD, t, a) || any(T_HARD, t)) {
         id = any(T_VENT, t) ? 'hot_vent' : 'hot_release';
         rule = id === 'hot_vent' ? '하드록·강한 트랙 · 분노 키워드 → 화남 · 스트레스 해소'
                                  : '하드록·록 · 강한 비트 → 화남 · 스트레스 해소';
@@ -3525,11 +3539,11 @@
         if (/외로|lonely|우울|위로/i.test(t)) { id = 'sad_lonely'; rule = '발라드 · 외로움/위로 키워드 → 슬픔 · 우울/위로 필요'; }
         else if (any(T_LOVE, t) || any(T_SAD, t)) { id = 'sad_breakup'; rule = '발라드 · 사랑/이별 키워드 → 슬픔 · 이별/그리움'; }
         else { id = 'sad_dawn'; rule = '발라드·감성 알앤비 → 슬픔 · 먹먹함/새벽 감성'; }
-      } else if (any(A_DANCE, a) || any(T_DANCE, hay)) {
+      } else if (anyTrack(A_DANCE, t, a) || any(T_DANCE, hay)) {
         if (any(T_SAD, t) && !any(T_DANCE, hay)) { id = 'sad_dawn'; rule = '팝 · 이별/그리움 키워드 → 슬픔 · 먹먹함'; }
         else if (any(A_ANTHEM, a) || any(T_ANTHEM, t)) { id = 'up_tense'; rule = '웅장한 팝·게임 음악 → 신남 · 텐션업'; }
         else { id = 'up_groove'; rule = '댄스·팝·아이돌 → 신남 · 리듬/그루브'; }
-      } else if (any(A_SOFT, a)) {
+      } else if (anyTrack(A_SOFT, t, a)) {
         id = 'calm_haze'; rule = '잔잔한 어쿠스틱·인디 → 평온 · 나른함/몽환';
       } else if (any(T_SAD, t)) {
         id = 'sad_breakup'; rule = '이별·눈물·그리움 키워드 → 슬픔 · 이별/그리움';
@@ -4591,8 +4605,9 @@
     if (!entries) return null;
     var code = (participant && typeof participant.code === 'string' && participant.code) ? participant.code : 'p_' + simpleHash(String(fileName || 'peer')).toString(36).slice(0, 6);
     var nickname = (participant && typeof participant.nickname === 'string') ? participant.nickname.slice(0, 20) : '';
+    var note = (participant && typeof participant.note === 'string') ? participant.note.slice(0, 160) : '';
     var cleaned = entries.map(function (e) { return normalizeEntry(e, { participant: code }); });
-    return { code: code, nickname: nickname, fileName: fileName, entries: cleaned };
+    return { code: code, nickname: nickname, note: note, fileName: fileName, entries: cleaned };
   }
 
   function entryDedupeKey(e) {
@@ -4605,7 +4620,7 @@
       if (state.peers[i].code === peer.code) { existing = state.peers[i]; break; }
     }
     if (!existing) {
-      state.peers.push({ code: peer.code, nickname: peer.nickname, fileName: peer.fileName, importedAt: new Date().toISOString(), entries: peer.entries });
+      state.peers.push({ code: peer.code, nickname: peer.nickname, note: peer.note || '', fileName: peer.fileName, importedAt: new Date().toISOString(), entries: peer.entries });
       return { added: peer.entries.length };
     }
     var ids = {}, keys = {};
@@ -4617,6 +4632,7 @@
       existing.entries.push(e); ids[e.id] = 1; keys[k] = 1; added++;
     });
     if (!existing.nickname && peer.nickname) existing.nickname = peer.nickname;
+    if (!existing.note && peer.note) existing.note = peer.note;
     existing.fileName = peer.fileName || existing.fileName;
     return { added: added };
   }
@@ -4728,6 +4744,26 @@
     return { entries: all, people: people };
   }
 
+  /* 감정 계열 — 세부 감정의 family, 없으면 기본 감정으로 되짚는다 */
+  var MOOD_FAMILY = { angry: 'hot', happy: 'up', flutter: 'up', blue: 'sad', calm: 'calm', soft: 'calm' };
+  var FAMILY_ORDER = [
+    { id: 'hot', label: '화남 · 강렬', color: '#A9543F' },
+    { id: 'up', label: '신남', color: '#A87A22' },
+    { id: 'sad', label: '슬픔', color: '#4A6E96' },
+    { id: 'calm', label: '평온 · 수면', color: '#4C8460' }
+  ];
+  function entryFamily(e) {
+    var s = (e.submoods || [])[0];
+    if (s && SUBMOOD_BY_ID[s]) return SUBMOOD_BY_ID[s].family;
+    var m = (e.moods || [])[0];
+    return MOOD_FAMILY[m] || '';
+  }
+  function personLabel(p) {
+    if (p.nickname) return p.nickname;
+    if (p.mine) return state.fromSeed ? '참여자 A' : p.code;
+    return p.code;
+  }
+
   function distRows(map, max, labelFn) {
     var keys = Object.keys(map);
     if (!keys.length) return '<div class="row"><span class="k" style="color:var(--muted)">아직 없어요</span><span class="v">0</span></div>';
@@ -4739,13 +4775,87 @@
     }).join('');
   }
 
+  function renderPeopleFilter(people) {
+    var box = $('#dataPeopleFilter');
+    if (!box) return;
+    if (people.length < 2) { box.innerHTML = ''; return; }
+    var items = [{ code: '', label: '전체 ' + people.length + '명' }].concat(people.map(function (p) {
+      return { code: p.code, label: personLabel(p) };
+    }));
+    box.innerHTML = items.map(function (it) {
+      return '<button type="button" class="chip" data-scope="' + esc(it.code) + '" aria-pressed="' +
+        ((state.dataScope || '') === it.code ? 'true' : 'false') + '">' + esc(it.label) + '</button>';
+    }).join('');
+    $$('#dataPeopleFilter [data-scope]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.dataScope = btn.getAttribute('data-scope') || '';
+        renderDataStats();
+      });
+    });
+  }
+
+  /* 사람별 감정 분포 — 재생 횟수로 가중해 같은 4계열 기준에서 나란히 비교 */
+  function renderPeopleCompare(people) {
+    var box = $('#participantCompare');
+    var note = $('#compareNote');
+    if (!box) return;
+    if (!people.length) { box.innerHTML = ''; if (note) note.textContent = ''; return; }
+    var summary = [];
+    var body = people.map(function (p) {
+      var fam = {}, sub = {}, tot = 0;
+      p.entries.forEach(function (e) {
+        var w = e.plays || 0;
+        tot += w;
+        var f = entryFamily(e);
+        if (f) fam[f] = (fam[f] || 0) + w;
+        var sm = (e.submoods || [])[0];
+        if (sm) sub[sm] = (sub[sm] || 0) + w;
+      });
+      var cells = FAMILY_ORDER.map(function (f) {
+        var pct = tot ? fam[f.id] / tot * 100 : 0;
+        return '<td class="num" data-th="' + f.label + '"><b style="color:' + f.color + '">' +
+          (Math.round(pct)) + '%</b></td>';
+      }).join('');
+      var topFam = Object.keys(fam).sort(function (x, y) { return fam[y] - fam[x]; })[0];
+      var topSub = Object.keys(sub).sort(function (x, y) { return sub[y] - sub[x]; })[0];
+      var topPct = tot && topFam ? Math.round(fam[topFam] / tot * 100) : 0;
+      summary.push({ label: personLabel(p), fam: topFam, pct: topPct });
+      return '<tr><td class="nm" data-th="사람">' + esc(personLabel(p)) + (p.mine ? ' <span style="color:var(--muted);font-size:10.5px">(나)</span>' : '') + '</td>' +
+        '<td class="num" data-th="재생">' + num(tot) + '</td>' + cells +
+        '<td data-th="대표 세부 감정">' + (topSub && SUBMOOD_BY_ID[topSub] ? esc(SUBMOOD_BY_ID[topSub].label) + ' ' + Math.round(sub[topSub] / tot * 100) + '%' : '-') + '</td></tr>';
+    }).join('');
+    box.innerHTML = '<table class="dt stack"><thead><tr><th>사람</th><th>재생</th>' +
+      FAMILY_ORDER.map(function (f) { return '<th>' + f.label + '</th>'; }).join('') +
+      '<th>대표 세부 감정</th></tr></thead><tbody>' + body + '</tbody></table>';
+    if (note) {
+      if (people.length < 2) {
+        note.textContent = '친구 기록을 더하면 사람별 감정 분포를 여기서 나란히 볼 수 있어요.';
+      } else {
+        var famLabel = {};
+        FAMILY_ORDER.forEach(function (f) { famLabel[f.id] = f.label; });
+        var parts = summary.map(function (x) {
+          return x.label + ' ‘' + (famLabel[x.fam] || '-') + ' ’ ' + x.pct + '%';
+        });
+        var same = summary.every(function (x) { return x.fam === summary[0].fam; });
+        note.textContent = parts.join('  vs  ') +
+          (same ? ' — 중심 계열은 같지만 비중 차이를 볼 수 있어요.' : ' — 재생 기준 중심 계열이 서로 다릅니다.');
+      }
+    }
+  }
+
   function renderDataStats() {
     var col = collectAll();
-    var entries = col.entries;
+    var people = col.people;
+    /* 존재하지 않는 사람을 고른 상태로 남지 않게 */
+    if (state.dataScope && !people.some(function (p) { return p.code === state.dataScope; })) state.dataScope = '';
+    var entries = state.dataScope
+      ? col.entries.filter(function (e) { return e.participant === state.dataScope; })
+      : col.entries;
     var moodCount = {}, quadCount = {}, slotCount = {}, ctxCount = {}, subCount = {}, platCount = {};
-    var songKeys = {}, labels = 0, confSum = 0, intSum = 0, n = entries.length;
+    var songKeys = {}, labels = 0, confSum = 0, intSum = 0, n = entries.length, playSum = 0;
     entries.forEach(function (e) {
       labels += e.moods.length;
+      playSum += e.plays || 0;
       if (e.song) songKeys[trackKey(e.song, e.artist)] = 1;
       confSum += confidenceWeight(e);
       intSum += e.intensity;
@@ -4760,8 +4870,8 @@
     });
 
     var stats = [
-      { k: '사람', v: col.people.length + '<small>명</small>', s: col.people.map(function (p) { return p.nickname || p.code; }).slice(0, 2).join(', ') },
-      { k: '기록', v: num(n) + '<small>건</small>', s: n ? '내 기록 ' + num(realEntries(state.entries).length) + '건 포함' : '' },
+      { k: '사람', v: num(people.length) + '<small>명</small>', s: people.map(personLabel).slice(0, 2).join(', ') },
+      { k: '재생', v: num(playSum) + '<small>회</small>', s: n ? '곡 ' + num(n) + '개 기준' : '' },
       { k: '감정 라벨', v: num(labels) + '<small>개</small>', s: n ? '기록당 ' + (Math.round(labels / n * 10) / 10) + '개' : '' },
       { k: '라벨 붙은 곡', v: num(Object.keys(songKeys).length) + '<small>곡</small>', s: n ? '평균 강도 ' + (Math.round(intSum / n * 10) / 10) + '/5' : '' }
     ];
@@ -4772,7 +4882,11 @@
     }).join('');
 
     var scope = $('#dataScope');
-    if (scope) scope.textContent = col.people.length ? (col.people.length + '명 · ' + num(n) + '건') : '';
+    if (scope) scope.textContent = people.length ? (num(n) + '곡 · ' + num(playSum) + '회 재생' +
+      (state.dataScope ? ' · ' + (function () {
+        var p = people.filter(function (x) { return x.code === state.dataScope; })[0];
+        return p ? personLabel(p) + '만' : '';
+      })() : '')) : '';
 
     var maxMood = 1;
     Object.keys(moodCount).forEach(function (k) { if (moodCount[k] > maxMood) maxMood = moodCount[k]; });
@@ -4796,7 +4910,9 @@
     Object.keys(ctxCount).forEach(function (k) { if (ctxCount[k] > ctxMax) ctxMax = ctxCount[k]; });
     var slotBox = $('#slotDist');
     if (slotBox) {
-      slotBox.innerHTML = distRows(slotCount, slotMax, function (k) { return SLOT_BY_ID[k] ? SLOT_BY_ID[k].label : k; }) +
+      slotBox.innerHTML = distRows(slotCount, slotMax, function (k) {
+          return k ? (SLOT_BY_ID[k] ? SLOT_BY_ID[k].label : k) : '시간 모름';
+        }) +
         '<div class="section-label" style="margin:10px 0 6px">맥락</div>' +
         distRows(ctxCount, ctxMax, function (k) { return CONTEXT_BY_ID[k] ? (CONTEXT_BY_ID[k].emoji + ' ' + CONTEXT_BY_ID[k].label) : k; });
     }
@@ -4821,13 +4937,14 @@
 
     var table = $('#participantTable');
     if (table) {
-      if (!col.people.length) {
+      if (!people.length) {
         table.innerHTML = '<div class="empty" style="padding:16px">아직 집계할 기록이 없어요.</div>';
       } else {
-        var body = col.people.map(function (p) {
-          var mcount = {}, labelsN = 0, songN = {};
+        var body = people.map(function (p) {
+          var mcount = {}, labelsN = 0, songN = {}, playsN = 0;
           p.entries.forEach(function (e) {
             labelsN += e.moods.length;
+            playsN += e.plays || 0;
             if (e.song) songN[trackKey(e.song, e.artist)] = 1;
             e.moods.forEach(function (id) { mcount[id] = (mcount[id] || 0) + 1; });
           });
@@ -4838,8 +4955,8 @@
           var plats = {};
           p.entries.forEach(function (e) { if (e.platform) plats[e.platform] = 1; });
           var platNames = Object.keys(plats).map(function (k) { return platformShort(k); }).join(' · ') || '—';
-          return '<tr><td class="nm" data-th="사람">' + esc(p.nickname || p.code) + (p.mine ? ' <span style="color:var(--muted);font-size:10.5px">(나)</span>' : '') + '</td>' +
-            '<td class="num" data-th="기록">' + p.entries.length + '</td>' +
+          return '<tr><td class="nm" data-th="사람">' + esc(personLabel(p)) + (p.mine ? ' <span style="color:var(--muted);font-size:10.5px">(나)</span>' : '') + '</td>' +
+            '<td class="num" data-th="재생">' + num(playsN) + '</td>' +
             '<td class="num" data-th="곡">' + Object.keys(songN).length + '</td>' +
             '<td class="num" data-th="감정">' + labelsN + '</td>' +
             '<td data-th="대표 감정">' + (m ? m.emoji + ' ' + m.label : '-') + '</td>' +
@@ -4848,9 +4965,12 @@
             '<td data-th="플랫폼">' + esc(platNames) + '</td>' +
             '<td data-th="출처">' + (p.demo ? '예시' : p.mine ? '이 브라우저' : '친구 파일') + '</td></tr>';
         }).join('');
-        table.innerHTML = '<table class="dt stack"><thead><tr><th>사람</th><th>기록</th><th>곡</th><th>감정</th><th>대표 감정</th><th>평균 강도</th><th>확신도</th><th>플랫폼</th><th>출처</th></tr></thead><tbody>' + body + '</tbody></table>';
+        table.innerHTML = '<table class="dt stack"><thead><tr><th>사람</th><th>재생</th><th>곡</th><th>감정</th><th>대표 감정</th><th>평균 강도</th><th>확신도</th><th>플랫폼</th><th>출처</th></tr></thead><tbody>' + body + '</tbody></table>';
       }
     }
+
+    renderPeopleFilter(people);
+    renderPeopleCompare(people);
 
     var note = $('#dataNote');
     if (note) {
@@ -4869,7 +4989,8 @@
     } else {
       box.innerHTML = state.peers.map(function (p, i) {
         return '<div class="peer"><span class="nm">' + esc(p.nickname || p.code) + '</span>' +
-          '<span class="sub">' + num(p.entries.length) + '건 · ' + esc(p.code) + (p.demo ? ' · 예시' : '') + '</span>' +
+          '<span class="sub">' + num(p.entries.length) + '곡 · ' + esc(p.code) + (p.demo ? ' · 예시' : '') +
+          (p.note ? '<br><span style="color:var(--muted)">' + esc(p.note) + '</span>' : '') + '</span>' +
           '<button class="x" type="button" data-peer="' + i + '">빼기</button></div>';
       }).join('');
     }
@@ -5024,12 +5145,33 @@
         return {
           code: String(p.code),
           nickname: typeof p.nickname === 'string' ? p.nickname : '',
+          note: typeof p.note === 'string' ? p.note : '',
           fileName: typeof p.fileName === 'string' ? p.fileName : '',
           importedAt: p.importedAt || '',
           demo: !!p.demo,
           entries: p.entries.map(function (e) { return normalizeEntry(e, { participant: p.code }); })
         };
       });
+    }
+
+    /* 사이트에 기본으로 실린 다른 참여자 기록 — 익명 코드와 표시 이름만 담는다 */
+    var peersRaw = null;
+    try { peersRaw = localStorage.getItem(KEY_PEERS); } catch (e) { peersRaw = null; }
+    if (!state.peers.length && peersRaw === null && Array.isArray(window.__MMJ_PEERS__)) {
+      state.peers = window.__MMJ_PEERS__.filter(function (p) {
+        return p && p.code && Array.isArray(p.entries) && p.entries.length;
+      }).map(function (p) {
+        return {
+          code: String(p.code),
+          nickname: typeof p.nickname === 'string' ? p.nickname : '',
+          note: typeof p.note === 'string' ? p.note : '',
+          fileName: typeof p.fileName === 'string' ? p.fileName : '',
+          importedAt: p.importedAt || '',
+          demo: false,
+          entries: p.entries.map(function (e) { return normalizeEntry(e, { participant: p.code }); })
+        };
+      });
+      if (state.peers.length) saveJSON(KEY_PEERS, state.peers);
     }
 
     // 저장된 상태 복원
