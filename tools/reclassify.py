@@ -121,9 +121,10 @@ def dataset_from_watch_history(items):
         if not YT_MUSIC_HINT.search(json.dumps(it.get('header', '')) + json.dumps(it.get('subtitles', ''),
                                                                                   ensure_ascii=False)):
             continue
-        name = title.replace('Watched ', '', 1).strip()
+        name = re.sub(r'^(?:Watched|Listened to)\s+', '', title).strip()
         subs = it.get('subtitles') or []
         artist = subs[0].get('name', '') if subs else ''
+        artist = re.sub(r'\s*-\s*Topic$', '', artist).strip()
         ts = it.get('time') or ''
         key = (name.lower(), artist.lower())
         rec = agg.setdefault(key, {'title': name, 'artist': artist, 'count': 0,
