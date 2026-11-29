@@ -4835,7 +4835,7 @@
         var famLabel = {};
         FAMILY_ORDER.forEach(function (f) { famLabel[f.id] = f.label; });
         var parts = summary.map(function (x) {
-          return x.label + ' ‘' + (famLabel[x.fam] || '-') + ' ’ ' + x.pct + '%';
+          return x.label + ' ‘' + (famLabel[x.fam] || '-') + '’ ' + x.pct + '%';
         });
         var same = summary.every(function (x) { return x.fam === summary[0].fam; });
         note.textContent = parts.join('  vs  ') +
@@ -4947,7 +4947,8 @@
             labelsN += e.moods.length;
             playsN += e.plays || 0;
             if (e.song) songN[trackKey(e.song, e.artist)] = 1;
-            e.moods.forEach(function (id) { mcount[id] = (mcount[id] || 0) + 1; });
+            /* 대표 감정은 재생 횟수로 가중 — 많이 들은 쪽이 대표가 된다 */
+            e.moods.forEach(function (id) { mcount[id] = (mcount[id] || 0) + (e.plays || 1); });
           });
           var top = Object.keys(mcount).sort(function (x, y) { return mcount[y] - mcount[x]; })[0];
           var m = top ? MOOD_BY_ID[top] : null;
