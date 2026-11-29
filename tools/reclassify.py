@@ -115,9 +115,9 @@ def dataset_from_items(items):
         date = (it.get('watched_date') or it.get('date') or '')[:10]
         key = (title.lower(), artist.lower())
         rec = agg.setdefault(key, {'title': title, 'artist': artist, 'count': 0,
-                                  'hours': None, 'last': None, 'platforms': {'youtube': 0}})
+                                  'hours': None, 'last': None, 'platforms': {'youtube_music': 0}})
         rec['count'] += 1
-        rec['platforms']['youtube'] += 1
+        rec['platforms']['youtube_music'] += 1
         if date and (not rec['last'] or date > rec['last']):
             rec['last'] = date
     tracks = list(agg.values())
