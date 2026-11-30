@@ -236,10 +236,11 @@
   .stat-s{font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
   /* ---------- hour chart ---------- */
-  .chart{margin-top:6px}
+  .chart{margin-top:6px;padding-top:16px}
   .hours{display:flex;align-items:flex-end;gap:3px;height:150px}
   .hbar{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
   .hbar-fill{
+    position:relative;
     width:100%;border-radius:4px 4px 3px 3px;min-height:2px;
     background:var(--accent);opacity:.42;
     transition:height .55s cubic-bezier(.22,1,.36,1), opacity .15s ease;
@@ -247,7 +248,7 @@
   .hbar.peak .hbar-fill{opacity:1;background:linear-gradient(180deg,var(--accent),var(--accent-ink))}
   .hbar:hover .hbar-fill{opacity:.9}
   .hbar-val{
-    position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);
+    position:absolute;bottom:calc(100% + 3px);left:50%;transform:translateX(-50%);
     font-size:10.5px;font-weight:700;color:var(--accent-ink);
     background:var(--surface);border:1px solid var(--line);border-radius:6px;
     padding:1px 5px;white-space:nowrap;opacity:0;pointer-events:none;
@@ -2874,8 +2875,7 @@
       var dim = pickedHours.indexOf(h) !== -1;
       html += '<button type="button" class="hbar' + (h === ds.topHour ? ' peak' : '') + (dim ? ' in-slot' : '') + '" data-hour="' + h + '"' +
         ' aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + hourLabel(h) + ' ' + v + '회">' +
-        '<span class="hbar-val">' + v + '</span>' +
-        '<span class="hbar-fill" style="height:' + pct + '%"></span></button>';
+        '<span class="hbar-fill" style="height:' + pct + '%"><span class="hbar-val">' + v + '</span></span></button>';
     }
     chartEl.innerHTML = html;
 
