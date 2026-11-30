@@ -1187,6 +1187,8 @@
   var KEY_PROFILE = 'mmj.profile.v2';
   var KEY_PEERS = 'mmj.peers.v1';
   var KEY_SEED_PEERS = 'mmj.seedPeers.v1';
+  var KEY_SEED_MINE = 'mmj.seedMine.v1';       /* 기본 공개 기록(참여자 A)을 쓸지 */
+  var KEY_SEED_STATE = 'mmj.seed.v1';          /* 어떤 버전의 기본 기록을 이미 반영했는지 */
 
   var state = {
     dataset: null,
@@ -1210,6 +1212,8 @@
     fromSeed: false,
     dataScope: '',
     seedPersisted: null,
+    seedId: '',
+    seedMineAllowed: true,
     storageWarned: false,
     seed: null,
     selectedContexts: [],
@@ -2478,7 +2482,7 @@
     var map = state.mapping ? mappingPanelHTML(state.mapping) : '';
     if (!ds) {
       box.className = 'card intake';
-      box.innerHTML = intakeEmptyHTML() + map;
+      box.innerHTML = intakeEmptyHTML() + seedRestoreHTML() + map;
       bindIntake();
       return;
     }
@@ -2500,7 +2504,7 @@
 
     box.className = 'card intake loaded';
     box.innerHTML =
-      (state.fromSeed ? '<div class="notebox" style="margin-bottom:12px">이 사이트에는 <b>주인이 공개한 YouTube Music 기록</b>이 기본으로 실려 있어요(음악만, 12,307회·2,925곡). 내 기록을 올리면 이 기본 기록 대신 내 기록으로 바뀝니다.</div>' : '') +
+      (state.fromSeed ? '<div class="notebox" style="margin-bottom:12px">이 사이트에는 <b>공개된 YouTube Music 기록 두 사람분</b>이 기본으로 실려 있어요 — 참여자 A(12,307회·2,925곡)는 내 기록으로, 참여자 B(2,463회·1,353곡)는 데이터 탭의 ‘함께 보기’에 함께 나와요. 내 기록을 올리면 참여자 A 자리에 내 기록이 들어갑니다.</div>' : '') +
       '<div class="file-meta"><div class="file-name">' + (ds.sample ? '샘플 데이터' : esc(ds.fileName || '내 기록')) + '</div>' +
       '<div class="file-sub">' + num(ds.plays) + '회 재생 · ' + num(ds.uniqueTracks) + '곡 · ' + esc(range) + '</div>' +
       (platChips ? '<div class="pchips">' + platChips + '</div>' : '') +
@@ -2510,6 +2514,7 @@
       '</div>' +
       '<div class="btn-row" style="justify-content:flex-end">' +
         (ds.sample ? '<button class="btn small" type="button" id="clearSampleBtn">샘플 지우기</button>' : '') +
+        (state.seedMineAllowed === false ? '<button class="btn small" type="button" id="seedRestoreBtn">기본 기록 다시 불러오기</button>' : '') +
         (state.fromSeed ? '<button class="btn small" type="button" id="clearSeedBtn">기본 기록 지우기</button>' : '') +
         '<button class="btn small" type="button" id="pasteOpenBtn">목록 붙여넣기</button>' +
         '<button class="btn small" type="button" id="mergeFileBtn">다른 플랫폼 기록 더하기</button>' +
@@ -2518,7 +2523,20 @@
     bindIntake();
   }
 
+  /* 기본 공개 기록을 직접 지운 뒤 다시 불러오고 싶을 때 */
+  function seedRestoreHTML() {
+    if (state.seedMineAllowed !== false || !window.__MMJ_SEED__) return '';
+    return '<div class="notebox" style="margin-top:14px">사이트 기본 공개 기록(참여자 A)을 지운 상태예요. ' +
+      '<button class="btn small" type="button" id="seedRestoreBtn">기본 기록 다시 불러오기</button></div>';
+  }
+
   function bindIntake() {
+    var seedRestore = $('#seedRestoreBtn');
+    if (seedRestore) seedRestore.addEventListener('click', function () {
+      saveJSON(KEY_SEED_MINE, true);
+      saveJSON(KEY_SEED_PEERS, true);
+      location.reload();
+    });
     var pick = $('#pickFileBtn');
     if (pick) pick.addEventListener('click', function () { state.mergeMode = false; $('#fileInput').click(); });
     var merge = $('#mergeFileBtn');
@@ -2538,6 +2556,8 @@
       state.dataset = null;
       state.entries = [];
       state.fromSeed = false;
+      state.seedMineAllowed = false;
+      saveJSON(KEY_SEED_MINE, false);   /* 직접 지운 기본 기록은 다시 불러오지 않는다 */
       try { localStorage.removeItem(KEY_DATASET); localStorage.removeItem(KEY_ENTRIES); } catch (e) {}
       renderAll();
       toast('기본 기록을 지웠어요 — 내 파일을 올려 주세요');
@@ -2782,7 +2802,8 @@
       status: e.status === 'confirmed' ? 'confirmed' : (e.status === 'unconfirmed' ? 'unconfirmed' : (e.auto ? 'unconfirmed' : 'manual')),
       participant: participant || '',
       createdAt: e.createdAt && !isNaN(new Date(e.createdAt).getTime()) ? new Date(e.createdAt).toISOString() : new Date().toISOString(),
-      sample: !!e.sample
+      sample: !!e.sample,
+      seed: !!e.seed                 /* 사이트 기본 공개 기록에서 온 항목 */
     };
   }
 
@@ -4024,6 +4045,8 @@
           if (!state.dataset || window.confirm('가져온 파일의 시청 기록 분석으로 바꿀까요?\n지금 보고 있는 분석은 사라져요.')) {
             state.dataset = dataset;
             state.dataset.sample = false;
+            state.dataset.seed = false;
+            state.fromSeed = false;
             saveJSON(KEY_DATASET, state.dataset);
           }
         }
@@ -4166,6 +4189,7 @@
     });
     if (st.mode === 'merge' && state.dataset && !state.dataset.sample) ds = mergeDatasets(state.dataset, ds);
     state.dataset = ds;
+    state.dataset.seed = false;
     state.fromSeed = false;
     state.activeMood = null;
     if (!saveJSON(KEY_DATASET, state.dataset)) {
@@ -4193,6 +4217,7 @@
       ds = mergeDatasets(state.dataset, ds);
     }
     state.dataset = ds;
+    state.dataset.seed = false;
     state.fromSeed = false;
     state.activeMood = null;
     saveJSON(KEY_DATASET, state.dataset);
@@ -4623,9 +4648,11 @@
       if (state.peers[i].code === peer.code) { existing = state.peers[i]; break; }
     }
     if (!existing) {
-      state.peers.push({ code: peer.code, nickname: peer.nickname, note: peer.note || '', fileName: peer.fileName, importedAt: new Date().toISOString(), entries: peer.entries });
+      state.peers.push({ code: peer.code, nickname: peer.nickname, note: peer.note || '', fileName: peer.fileName, importedAt: new Date().toISOString(), entries: peer.entries, own: true });
       return { added: peer.entries.length };
     }
+    /* 사이트 기본 참여자(참여자 B)와 같은 코드의 파일을 받으면 기본본 대신 내가 받은 파일을 쓴다 */
+    if (existing.seed) { existing.seed = false; existing.own = true; }
     var ids = {}, keys = {};
     existing.entries.forEach(function (e) { ids[e.id] = 1; keys[entryDedupeKey(e)] = 1; });
     var added = 0;
@@ -4681,7 +4708,7 @@
           added.push(merged.added);
         } catch (e) { failed.push(res.name); }
       });
-      saveJSON(KEY_PEERS, state.peers);
+      saveJSON(KEY_PEERS, state.peers.filter(function (p) { return !p.seed; }));
       if (ownChanged) persistEntries();
       renderData();
       renderRecommendResults();
@@ -4722,9 +4749,9 @@
         }, { participant: sp.code }));
         made++;
       }
-      state.peers.push({ code: sp.code, nickname: sp.nickname, fileName: '예시 데이터', importedAt: new Date().toISOString(), entries: entries, demo: true });
+      state.peers.push({ code: sp.code, nickname: sp.nickname, fileName: '예시 데이터', importedAt: new Date().toISOString(), entries: entries, demo: true, own: true });
     });
-    saveJSON(KEY_PEERS, state.peers);
+    saveJSON(KEY_PEERS, state.peers.filter(function (p) { return !p.seed; }));
     renderData();
     renderRecommendResults();
     toast(made ? '예시 기록 3명을 넣었어요' : '예시 기록이 이미 들어 있어요');
@@ -4763,7 +4790,7 @@
   }
   function personLabel(p) {
     if (p.nickname) return p.nickname;
-    if (p.mine) return state.fromSeed ? '참여자 A' : p.code;
+    if (p.mine) return state.fromSeed ? '참여자 A' : '내 기록';
     return p.code;
   }
 
@@ -4851,9 +4878,12 @@
     var people = col.people;
     /* 존재하지 않는 사람을 고른 상태로 남지 않게 */
     if (state.dataScope && !people.some(function (p) { return p.code === state.dataScope; })) state.dataScope = '';
-    var entries = state.dataScope
-      ? col.entries.filter(function (e) { return e.participant === state.dataScope; })
-      : col.entries;
+    /* 사람을 고르면 그 사람 기록만 — 참여자 코드가 달라도 빠지지 않도록 사람의 기록 묶음을 그대로 쓴다 */
+    var scopePerson = state.dataScope
+      ? people.filter(function (p) { return p.code === state.dataScope; })[0]
+      : null;
+    if (state.dataScope && !scopePerson) state.dataScope = '';
+    var entries = scopePerson ? scopePerson.entries : col.entries;
     var moodCount = {}, quadCount = {}, slotCount = {}, ctxCount = {}, subCount = {}, platCount = {};
     var songKeys = {}, labels = 0, confSum = 0, intSum = 0, n = entries.length, playSum = 0;
     entries.forEach(function (e) {
@@ -5006,7 +5036,7 @@
         if (!window.confirm((p.nickname || p.code) + ' 기록 ' + p.entries.length + '건을 이 브라우저에서 뺄까요?\n(보낸 사람의 원본 파일은 그대로예요.)')) return;
         if (p.seed) saveJSON(KEY_SEED_PEERS, false);   /* 기본 참여자 기록은 지우면 다시 불러오지 않는다 */
         state.peers.splice(i, 1);
-        saveJSON(KEY_PEERS, state.peers);
+        saveJSON(KEY_PEERS, state.peers.filter(function (x) { return !x.seed; }));
         renderData();
         renderRecommendResults();
         toast('불러온 파일을 뺐어요');
@@ -5160,24 +5190,39 @@
       });
     }
 
-    /* 사이트에 기본으로 실린 다른 참여자 기록 — 익명 코드와 표시 이름만 담는다 */
+    /* 사이트에 기본으로 실린 다른 참여자(참여자 B) 기록 — 파일에 들어 있는 최신본을 매번 그대로 쓴다.
+       예전 방문 때 저장된 기본 참여자 기록은 지우고, 직접 불러온 친구 기록만 저장해 둔다. */
     var seedPeersAllowed = loadJSON(KEY_SEED_PEERS, true) !== false;
-    if (!state.peers.length && seedPeersAllowed && Array.isArray(window.__MMJ_PEERS__)) {
-      state.peers = window.__MMJ_PEERS__.filter(function (p) {
-        return p && p.code && Array.isArray(p.entries) && p.entries.length;
-      }).map(function (p) {
-        return {
-          code: String(p.code),
-          nickname: typeof p.nickname === 'string' ? p.nickname : '',
-          note: typeof p.note === 'string' ? p.note : '',
-          seed: !!p.seed,
-          fileName: typeof p.fileName === 'string' ? p.fileName : '',
-          importedAt: p.importedAt || '',
-          demo: false,
-          entries: p.entries.map(function (e) { return normalizeEntry(e, { participant: p.code }); })
-        };
-      });
-      if (state.peers.length) saveJSON(KEY_PEERS, state.peers);
+    var storedPeers = state.peers.slice();
+    var seedPeerPack = Array.isArray(window.__MMJ_PEERS__) ? window.__MMJ_PEERS__ : [];
+    var seedPeerCodes = {};
+    var freshSeedPeers = seedPeerPack.filter(function (p) {
+      return p && p.code && Array.isArray(p.entries) && p.entries.length;
+    }).map(function (p) {
+      seedPeerCodes[p.code] = 1;
+      return {
+        code: String(p.code),
+        nickname: typeof p.nickname === 'string' ? p.nickname : '',
+        note: typeof p.note === 'string' ? p.note : '',
+        seed: true,
+        fileName: typeof p.fileName === 'string' ? p.fileName : '',
+        importedAt: p.importedAt || '',
+        demo: false,
+        entries: p.entries.map(function (e) { return normalizeEntry(e, { participant: p.code }); })
+      };
+    });
+    var ownPeers = storedPeers.filter(function (p) { return p.own || !seedPeerCodes[p.code]; });
+    ownPeers.forEach(function (p) { p.seed = false; });
+    var peerList = [];
+    freshSeedPeers.forEach(function (sp) {
+      var own = ownPeers.filter(function (p) { return p.code === sp.code; })[0];
+      peerList.push(own || sp);   /* 같은 사람의 파일을 직접 받았으면 그 파일을 쓴다 */
+    });
+    ownPeers.forEach(function (p) { if (!seedPeerCodes[p.code]) peerList.push(p); });
+    state.peers = seedPeersAllowed ? peerList : ownPeers;
+    /* 기본 참여자 기록은 파일에서 매번 읽으므로 저장하지 않는다 (저장 공간 확보·항상 최신) */
+    if (storedPeers.some(function (p) { return p.seed || (!p.own && seedPeerCodes[p.code]); })) {
+      saveJSON(KEY_PEERS, ownPeers.filter(function (p) { return !p.seed; }));
     }
 
     // 저장된 상태 복원
@@ -5193,18 +5238,84 @@
       state.dataset = ds;
     }
 
-    /* 사이트에 기본으로 실린 기록(사이트 주인이 공개한 음악 기록)은 저장된 것이 없을 때만 쓴다 */
+    /* ---------- 사이트 기본 공개 기록(참여자 A) ----------
+       예전 방문에서 시청 기록만 저장되고 감정 기록이 비었거나, 예전 시드·예전 분류가 남아 있어도
+       처음 방문한 사람과 똑같이 최신 시드·최신 분류로 맞춘다. 직접 남기거나 확인한 기록은 지킨다. */
     var seed = window.__MMJ_SEED__ || null;
-    if (!state.entries.length && !state.dataset && seed) {
-      if (Array.isArray(seed.entries)) state.entries = seed.entries.map(function (e) { return normalizeEntry(e); });
-      if (seed.dataset) state.dataset = seed.dataset;
-      state.fromSeed = true;
-      /* 첫 방문이면 기본 기록을 저장해 두어 새로고침해도 이어진다 (공간이 모자라면 화면에만) */
-      var wasOK = state.storageOK;
-      var okDs = saveJSON(KEY_DATASET, state.dataset);
-      var okEn = saveJSON(KEY_ENTRIES, state.entries);
-      state.storageOK = wasOK;
-      state.seedPersisted = !!(okDs && okEn);
+    var seedOk = !!(seed && Array.isArray(seed.entries) && seed.entries.length);
+    var seedId = seedOk ? String(seed.seedId || (seed.dataset && seed.dataset.version ? 'v' + seed.dataset.version : 'seed')) : '';
+    var seedMineAllowed = loadJSON(KEY_SEED_MINE, true) !== false;
+    var seedState = loadJSON(KEY_SEED_STATE, null);
+    var appliedSeedId = seedState && typeof seedState.id === 'string' ? seedState.id : '';
+    state.seedId = seedId;
+    state.seedMineAllowed = seedMineAllowed;
+
+    function isPublicDataset(d) {
+      if (!d) return true;
+      if (d.sample) return true;
+      var ref = seed && seed.dataset;
+      if (!ref) return !!d.seed;
+      if (d.seed !== true && d.source !== ref.source) return false;
+      /* 직접 올리거나 합친 기록은 재생 수가 달라진다 → 기본 공개 기록으로 보지 않는다 */
+      return d.plays === ref.plays && d.uniqueTracks === ref.uniqueTracks;
+    }
+    function isSeedEntry(e) {
+      return !!e.seed || e.participant === 'p_default' || e.participant === 'p_a';
+    }
+
+    if (seedOk) {
+      var myCode = state.profile.code;
+      var publicNow = isPublicDataset(state.dataset);
+      var seedOwned = 0;
+      var keptOwn = [];
+      state.entries.forEach(function (e) {
+        if (e.sample) { keptOwn.push(e); return; }
+        if (e.seed && appliedSeedId === seedId) { keptOwn.push(e); return; }        /* 이미 최신 기본 기록 */
+        if (e.status === 'confirmed') { keptOwn.push(e); return; }                 /* 직접 확인·수정한 기록 */
+        if (isSeedEntry(e)) { seedOwned++; return; }                               /* 예전 기본 기록 */
+        if (!appliedSeedId && e.auto && publicNow && state.entries.length > 200) { seedOwned++; return; } /* 예전 기본 기록의 초벌 분류 */
+        keptOwn.push(e);
+      });
+      var alreadyCurrent = appliedSeedId === seedId && state.entries.some(function (e) { return e.seed; });
+      var realCount = state.entries.filter(function (e) { return !e.sample; }).length;
+      var shouldSeed = seedMineAllowed && !alreadyCurrent && (realCount === 0 || seedOwned > 0);
+      if (shouldSeed) {
+        var fresh = seed.entries.map(function (e) {
+          var n = normalizeEntry(e, { participant: myCode });
+          n.seed = true;
+          return n;
+        });
+        var takenIds = {}, takenKeys = {};
+        keptOwn.forEach(function (e) {
+          takenIds[e.id] = 1;
+          if (e.status === 'confirmed' || !e.auto) takenKeys[trackKey(e.song, e.artist)] = 1;
+        });
+        var freshKept = [];
+        fresh.forEach(function (e) {
+          if (takenIds[e.id]) return;
+          var k = trackKey(e.song, e.artist);
+          if (takenKeys[k]) return;   /* 직접 남긴 기록이 같은 곡을 이미 담고 있으면 그쪽을 남긴다 */
+          takenIds[e.id] = 1;
+          freshKept.push(e);
+        });
+        state.entries = keptOwn.concat(freshKept);
+        state.fromSeed = true;
+        saveJSON(KEY_SEED_STATE, { id: seedId, at: new Date().toISOString() });
+        var wasOK = state.storageOK;
+        var okEn = saveJSON(KEY_ENTRIES, state.entries);
+        state.storageOK = wasOK;
+        state.seedPersisted = okEn;
+      } else {
+        state.fromSeed = seedMineAllowed && state.entries.some(function (e) { return !!e.seed; });
+      }
+
+      /* 시청 기록 분석도 최신 기본 기록으로 — 파일에 들어 있어 저장하지 않는다 */
+      if (seedMineAllowed && seed.dataset && isPublicDataset(state.dataset) && !(state.dataset && state.dataset.sample)) {
+        state.dataset = seed.dataset;
+        state.dataset.seed = true;
+        state.fromSeed = true;
+        try { localStorage.removeItem(KEY_DATASET); } catch (e) {}
+      }
     }
 
     // 날짜 기본값
@@ -5317,8 +5428,10 @@
     var reset = $('#resetBtn');
     if (reset) reset.addEventListener('click', function () {
       if (!state.entries.length) { toast('지울 감정 기록이 없어요'); return; }
-      if (!window.confirm('감정 기록 ' + state.entries.length + '개를 모두 지울까요?\n(시청 기록 분석은 그대로 남아요. 되돌릴 수 없어요.)')) return;
+      if (!window.confirm('감정 기록 ' + state.entries.length + '개를 모두 지울까요?\n(사이트 기본 공개 기록도 포함돼요. 시청 기록 분석은 그대로 남고, ‘기본 기록 다시 불러오기’로 되살릴 수 있어요.)')) return;
       state.entries = [];
+      state.seedMineAllowed = false;
+      saveJSON(KEY_SEED_MINE, false);   /* 지운 기록이 새로고침 때 되살아나지 않게 */
       persistEntries();
       renderAll();
       toast('모든 감정 기록을 지웠어요');
@@ -5388,7 +5501,7 @@
       if (!window.confirm('불러온 친구·예시 데이터 ' + state.peers.length + '명을 모두 뺄까요?\n(내 기록은 그대로 남아요.)')) return;
       if (state.peers.some(function (p) { return p.seed; })) saveJSON(KEY_SEED_PEERS, false);
       state.peers = [];
-      saveJSON(KEY_PEERS, state.peers);
+      saveJSON(KEY_PEERS, []);
       renderData();
       renderRecommendResults();
       toast('불러온 데이터를 지웠어요');

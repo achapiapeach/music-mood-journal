@@ -32,6 +32,7 @@ import os
 import re
 import sys
 from collections import Counter, OrderedDict
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.dirname(HERE)
@@ -265,7 +266,12 @@ def print_stats(tracks, results):
 
 
 def dump_seed(path, dataset, entries):
-    payload = json.dumps({'dataset': dataset, 'entries': entries}, ensure_ascii=False, separators=(',', ':'))
+    # 기본 기록을 새로 만들면 버전 아이디도 새로 붙인다 — 방문자 브라우저가 이 값을 보고 최신 분류로 자동 교체한다
+    seed_id = datetime.now().strftime('%Y-%m-%d-%H%M')
+    dataset = dict(dataset)
+    dataset['seed'] = True
+    dataset['seedId'] = seed_id
+    payload = json.dumps({'seedId': seed_id, 'dataset': dataset, 'entries': entries}, ensure_ascii=False, separators=(',', ':'))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         f.write('window.__MMJ_SEED__ = ' + payload + ';\n')
