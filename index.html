@@ -5014,6 +5014,11 @@
     }
   }
 
+  /* 사이트 기본 참여자(참여자 B)의 코드인지 */
+  function isSeedPeerCode(code) {
+    return (window.__MMJ_PEERS__ || []).some(function (p) { return p && p.code === code; });
+  }
+
   function renderPeerList() {
     var box = $('#peerList');
     var note = $('#peerNote');
@@ -5034,7 +5039,7 @@
         var p = state.peers[i];
         if (!p) return;
         if (!window.confirm((p.nickname || p.code) + ' 기록 ' + p.entries.length + '건을 이 브라우저에서 뺄까요?\n(보낸 사람의 원본 파일은 그대로예요.)')) return;
-        if (p.seed) saveJSON(KEY_SEED_PEERS, false);   /* 기본 참여자 기록은 지우면 다시 불러오지 않는다 */
+        if (p.seed || isSeedPeerCode(p.code)) saveJSON(KEY_SEED_PEERS, false);   /* 기본 참여자 기록은 지우면 다시 불러오지 않는다 */
         state.peers.splice(i, 1);
         saveJSON(KEY_PEERS, state.peers.filter(function (x) { return !x.seed; }));
         renderData();
@@ -5182,6 +5187,7 @@
           nickname: typeof p.nickname === 'string' ? p.nickname : '',
           note: typeof p.note === 'string' ? p.note : '',
           seed: !!p.seed,
+          own: !!p.own,
           fileName: typeof p.fileName === 'string' ? p.fileName : '',
           importedAt: p.importedAt || '',
           demo: !!p.demo,
@@ -5498,7 +5504,7 @@
     if (peerClear) peerClear.addEventListener('click', function () {
       if (!state.peers.length) { toast('불러온 파일이 없어요'); return; }
       if (!window.confirm('불러온 친구·예시 데이터 ' + state.peers.length + '명을 모두 뺄까요?\n(내 기록은 그대로 남아요.)')) return;
-      if (state.peers.some(function (p) { return p.seed; })) saveJSON(KEY_SEED_PEERS, false);
+      if (state.peers.some(function (p) { return p.seed || isSeedPeerCode(p.code); })) saveJSON(KEY_SEED_PEERS, false);
       state.peers = [];
       saveJSON(KEY_PEERS, []);
       renderData();
