@@ -5276,9 +5276,8 @@
         if (!appliedSeedId && e.auto && publicNow && state.entries.length > 200) { seedOwned++; return; } /* 예전 기본 기록의 초벌 분류 */
         keptOwn.push(e);
       });
-      var alreadyCurrent = appliedSeedId === seedId && state.entries.some(function (e) { return e.seed; });
       var realCount = state.entries.filter(function (e) { return !e.sample; }).length;
-      var shouldSeed = seedMineAllowed && !alreadyCurrent && (realCount === 0 || seedOwned > 0);
+      var shouldSeed = seedMineAllowed && (realCount === 0 || seedOwned > 0);
       if (shouldSeed) {
         var fresh = seed.entries.map(function (e) {
           var n = normalizeEntry(e, { participant: myCode });
