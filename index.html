@@ -262,6 +262,26 @@
   }
   .chart-note strong{color:var(--accent-ink);font-weight:700}
 
+  /* ---------- 시간대 선택 · 그 시간대 Top 곡 ---------- */
+  .slotchips{margin:10px 0 4px}
+  .slotchip{font-size:12px;padding:6px 10px;gap:6px}
+  .slotchip .cnt{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .slotchip[aria-pressed="true"] .cnt{color:var(--accent-ink);opacity:.85}
+  button.hbar{border:0;background:none;padding:0;cursor:pointer;font:inherit;border-radius:6px;color:inherit}
+  button.hbar:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .hbar.in-slot .hbar-fill{opacity:.66}
+  .hbar[aria-pressed="true"] .hbar-fill{opacity:1;background:linear-gradient(180deg,var(--accent),var(--accent-ink))}
+  .hbar[aria-pressed="true"]:after{content:'';position:absolute;left:0;right:0;bottom:-4px;height:2px;border-radius:2px;background:var(--accent)}
+  .hbar[aria-pressed="true"] .hbar-val,.hbar.peak .hbar-val{opacity:1}
+  .hourpick{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+  .hourpick-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:0 4px 6px}
+  .hourpick-title{font-size:13px;font-weight:700;color:var(--ink)}
+  .hourpick-sub{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .hourpick .trow{padding:7px 8px}
+  .hourpick .pill{font-size:10.5px;padding:2px 8px;margin-top:2px}
+  .hourpick .tagline{margin-top:3px;gap:3px}
+  .hourpick .tlast{font-variant-numeric:tabular-nums}
+
   /* ---------- artist bars ---------- */
   .arow{display:grid;gap:5px;padding:9px 0;border-top:1px solid var(--line)}
   .arow:first-of-type{border-top:0}
@@ -663,16 +683,27 @@
       <div class="section-label">한눈에 보기</div>
       <div class="stats" id="stats"></div>
 
-      <div class="card" style="margin-top:16px">
+      <div class="card" style="margin-top:16px" id="hourCard">
         <div class="card-head">
           <h2 class="card-title">시간대별 청취</h2>
+          <span class="card-desc" style="margin:0" id="hourScope">실제 재생 시각 기준</span>
         </div>
-        <p class="card-desc" id="hoursDesc">하루 중 언제 노래를 가장 많이 틀었는지</p>
+        <p class="card-desc" id="hoursDesc">하루 중 언제 노래를 가장 많이 틀었는지. 시간대나 시간을 누르면 그때 가장 많이 들은 노래가 나와요.</p>
+        <div class="chips slotchips" id="slotPick"></div>
         <div class="chart">
-          <div class="hours" id="hoursChart" role="img" aria-label="시간대별 청취 횟수 막대 차트"></div>
+          <div class="hours" id="hoursChart" role="group" aria-label="0시부터 23시까지 시간대별 청취 횟수 — 시간을 누르면 그 시간에 들은 곡을 봐요"></div>
           <div class="haxis" id="hoursAxis" aria-hidden="true"></div>
         </div>
         <div class="chart-note" id="hoursNote"></div>
+
+        <div class="hourpick" id="hourPick">
+          <div class="hourpick-head">
+            <span class="hourpick-title" id="hourPickLabel">많이 들은 시간의 노래</span>
+            <span class="hourpick-sub" id="hourPickSub"></span>
+          </div>
+          <div class="tracks" id="hourTopSongs"></div>
+          <p class="list-foot" id="hourTopNote"></p>
+        </div>
       </div>
 
       <div class="card">
@@ -1014,6 +1045,9 @@
       <div class="kv" id="entryPlatformDist"></div>
       <div class="section-label" style="margin:20px 4px 8px">시간대 · 맥락</div>
       <div class="kv" id="slotDist"></div>
+      <div class="section-label" style="margin:20px 4px 8px">시간대별 많이 들은 곡</div>
+      <div id="peopleTimeTop"></div>
+      <p class="list-foot" id="peopleTimeNote"></p>
       <div class="section-label" style="margin:20px 4px 8px">사람별</div>
       <div class="datatable" id="participantTable"></div>
       <div class="section-label" style="margin:20px 4px 8px">사람별 감정 분포 (재생 기준)</div>
@@ -1211,6 +1245,9 @@
     reviewAll: false,
     fromSeed: false,
     dataScope: '',
+    timeMode: '',        /* '' = 가장 많이 들은 시간, 'hour' = 시간 하나, 'slot' = 시간대 */
+    timeHour: null,
+    timeSlot: '',
     seedPersisted: null,
     seedId: '',
     seedMineAllowed: true,
@@ -2652,38 +2689,201 @@
     }).join('');
   }
 
+  /* ---- 시간대(시간)에 가장 많이 들은 곡 ----
+     곡마다 담긴 24시간 재생 수(track.hours)는 실제 재생 시각을 그대로 세어 둔 값이다.
+     그래서 고른 시간(들)의 값을 곡별로 더하면 그 시간대 Top 곡이 오차 없이 나온다. */
+  function topSongsInHours(ds, hours, limit) {
+    var rows = [], skipped = 0, skippedPlays = 0;
+    (ds.tracks || []).forEach(function (t) {
+      if (!t.hours || !t.hours.length) return;
+      var c = 0;
+      for (var i = 0; i < hours.length; i++) c += Number(t.hours[hours[i]]) || 0;
+      if (c > 0) {
+        /* 제목 없이 링크만 남은 기록은 곡으로 세지 않는다 */
+        if (/^https?:\/\//i.test(String(t.title || '').trim())) { skipped++; skippedPlays += c; return; }
+        rows.push({ title: t.title, artist: t.artist || '', count: c, total: Number(t.count) || 0 });
+      }
+    });
+    rows.sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;          /* 그 시간대 재생 수 */
+      if (b.total !== a.total) return b.total - a.total;          /* 같으면 전체 재생 수 */
+      return String(a.title).localeCompare(String(b.title));
+    });
+    var out = rows.slice(0, limit || 8);
+    out.skipped = skipped;
+    out.skippedPlays = skippedPlays;
+    return out;
+  }
+
+  /* 곡별 감정 — 남아 있는 기록의 감정을 그대로 쓰고, 없으면 배지를 비운다 */
+  function moodMapForTracks() {
+    var map = {};
+    state.entries.forEach(function (e) {
+      if (!e.song || e.sample) return;
+      var k = trackKey(e.song, e.artist);
+      var cur = map[k];
+      if (!cur) { map[k] = e; return; }
+      if ((!cur.submoods || !cur.submoods.length) && e.submoods && e.submoods.length) map[k] = e;
+      else if (cur.status !== 'confirmed' && e.status === 'confirmed') map[k] = e;
+    });
+    return map;
+  }
+  function familyColor(id) {
+    for (var i = 0; i < FAMILY_ORDER.length; i++) if (FAMILY_ORDER[i].id === id) return FAMILY_ORDER[i].color;
+    return '';
+  }
+  function trackMoodBadgeHTML(map, title, artist) {
+    var e = map[trackKey(title, artist)];
+    if (!e) return '<span class="pchip" style="opacity:.55">감정 없음</span>';
+    var sm = SUBMOOD_BY_ID[(e.submoods || [])[0]];
+    if (sm) {
+      var col = familyColor(sm.family);
+      var st = col ? 'border-color:' + col + '55;color:' + col : 'border-color:var(--line);color:var(--ink-soft)';
+      return '<span class="pill" style="' + st + '" title="' + esc(sm.desc) + '">' + esc(sm.label) + '</span>';
+    }
+    var m = MOOD_BY_ID[(e.moods || [])[0]];
+    if (!m) return '<span class="pchip" style="opacity:.55">감정 없음</span>';
+    return '<span class="pill" style="border-color:' + m.color + '55;color:' + m.color + '" title="' + esc(m.desc) + '">' +
+      '<span aria-hidden="true">' + m.emoji + '</span>' + esc(m.label) + '</span>';
+  }
+
+  /* 지금 보고 있는 시간대 — 없으면 가장 많이 들은 시간 */
+  function currentTimePick(ds) {
+    if (state.timeMode === 'hour' && state.timeHour != null) {
+      return { mode: 'hour', hour: Math.min(23, Math.max(0, state.timeHour)) };
+    }
+    if (state.timeMode === 'slot' && SLOT_BY_ID[state.timeSlot]) return { mode: 'slot', slot: state.timeSlot };
+    return { mode: 'hour', hour: ds.topHour || 0 };
+  }
+
+  function renderHourTopSongs(ds, pick) {
+    var listEl = $('#hourTopSongs');
+    if (!listEl) return;
+    var hours, title, sub, totalInRange = 0;
+    if (pick.mode === 'slot') {
+      var s = SLOT_BY_ID[pick.slot];
+      hours = s.hours;
+      s.hours.forEach(function (h) { totalInRange += ds.hours[h] || 0; });
+      title = s.short + ' (' + s.label.slice(s.short.length).trim() + ')에 많이 들은 노래';
+      sub = '이 시간대 ' + num(totalInRange) + '회 · 전체의 ' + Math.round(totalInRange / (ds.plays || 1) * 100) + '%';
+    } else {
+      hours = [pick.hour];
+      totalInRange = ds.hours[pick.hour] || 0;
+      title = hourLabel(pick.hour) + '에 많이 들은 노래';
+      sub = '이 시간 ' + num(totalInRange) + '회 · 전체의 ' + Math.round(totalInRange / (ds.plays || 1) * 100) + '%';
+    }
+    $('#hourPickLabel').textContent = title;
+    $('#hourPickSub').textContent = sub;
+
+    var rows = topSongsInHours(ds, hours, 8);
+    if (!rows.length) {
+      listEl.innerHTML = '<div class="empty">이 시간대에는 곡별 재생 시각이 없어요.</div>';
+      $('#hourTopNote').textContent = '';
+      return;
+    }
+    var map = moodMapForTracks();
+    listEl.innerHTML = rows.map(function (t, i) {
+      var share = totalInRange ? Math.round(t.count / totalInRange * 100) : 0;
+      var tail = pick.mode === 'slot' ? '이 시간대 ' + share + '%' : '전체 ' + num(t.total) + '회';
+      return '<button class="trow" type="button" data-title="' + esc(t.title) + '" data-artist="' + esc(t.artist) + '">' +
+        '<span class="trank">' + (i + 1) + '</span>' +
+        '<span class="tmeta"><span class="ttitle">' + esc(t.title) + '</span>' +
+        '<span class="tartist">' + esc(t.artist || '아티스트 미상') + '</span>' +
+        '<span class="tagline">' + trackMoodBadgeHTML(map, t.title, t.artist) + '</span></span>' +
+        '<span class="tright"><span class="tcount">' + num(t.count) + '회</span>' +
+        '<span class="tlast">' + tail + '</span></span></button>';
+    }).join('');
+    $$('#hourTopSongs .trow').forEach(function (row) {
+      row.addEventListener('click', function () {
+        prefillSong(row.getAttribute('data-title'), row.getAttribute('data-artist'));
+      });
+    });
+    $('#hourTopNote').textContent = '그 시간대 재생 중 위 ' + rows.length + '곡 · 곡을 누르면 그 곡으로 감정을 남길 수 있어요.' +
+      (rows.skipped ? ' 제목 없이 링크만 남은 기록 ' + rows.skipped + '곡(' + num(rows.skippedPlays) + '회)은 목록에서 뺐어요.' : '');
+  }
+
+  function bindHourControls(ds) {
+    $$('#slotPick .slotchip').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-slot');
+        if (state.timeMode === 'slot' && state.timeSlot === id) {
+          state.timeMode = 'hour'; state.timeHour = ds.topHour; state.timeSlot = null;  /* 다시 누르면 가장 많이 들은 시간으로 */
+        } else {
+          state.timeMode = 'slot'; state.timeSlot = id; state.timeHour = null;
+        }
+        renderHourChart();
+      });
+    });
+    $$('#hoursChart .hbar').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.timeMode = 'hour';
+        state.timeHour = Number(btn.getAttribute('data-hour'));
+        state.timeSlot = null;
+        renderHourChart();
+      });
+    });
+  }
+
   function renderHourChart() {
     var ds = state.dataset;
     var chartEl = $('#hoursChart');
     var axisEl = $('#hoursAxis');
+    var slotEl = $('#slotPick');
+    var pickBox = $('#hourPick');
     if (!ds.exactPlays) {
       chartEl.innerHTML = '';
       axisEl.innerHTML = '';
       chartEl.style.display = 'none';
       axisEl.style.display = 'none';
+      if (slotEl) slotEl.innerHTML = '';
+      if (pickBox) pickBox.hidden = true;
+      $('#hourScope').textContent = '';
       $('#hoursNote').innerHTML = '이 파일에는 <strong>재생 시각이 없어</strong> 시간대를 계산할 수 없어요. 일별 트랙 파일이나 보관함 파일을 쓰면 날짜만 담겨서 그래요.';
       return;
     }
     chartEl.style.display = '';
     axisEl.style.display = '';
+    if (pickBox) pickBox.hidden = false;
+    var exact = Number(ds.exactPlays) || 0;
+    var noTime = Math.max(0, (Number(ds.plays) || 0) - exact);
+    $('#hourScope').textContent = (state.fromSeed ? '참여자 A' : '내 기록') + ' · 실제 재생 시각 ' + num(exact) + '회' +
+      (noTime ? ' · 시각 없는 ' + num(noTime) + '회는 제외' : '');
+
+    var pick = currentTimePick(ds);
+    var slotOn = pick.mode === 'slot' ? pick.slot : '';
+    var pickedHours = pick.mode === 'slot' ? SLOT_BY_ID[pick.slot].hours : [pick.hour];
+
+    if (slotEl) {
+      slotEl.innerHTML = SLOTS.map(function (s) {
+        var c = 0;
+        s.hours.forEach(function (h) { c += ds.hours[h] || 0; });
+        var pct = Math.round(c / (ds.plays || 1) * 100);
+        return '<button class="chip slotchip" type="button" data-slot="' + s.id + '" aria-pressed="' +
+          (slotOn === s.id ? 'true' : 'false') + '">' + esc(s.short) +
+          ' <span class="cnt">' + esc(s.label.slice(s.short.length).trim()) + ' · ' + num(c) + '회 ' + pct + '%</span></button>';
+      }).join('');
+    }
+
     var max = Math.max.apply(null, ds.hours);
     if (!max) max = 1;
     var html = '';
     for (var h = 0; h < 24; h++) {
       var v = ds.hours[h];
       var pct = v ? Math.max(3, Math.round(v / max * 100)) : 1.5;
-      html += '<div class="hbar' + (h === ds.topHour ? ' peak' : '') + '" tabindex="0" aria-label="' +
-        hourLabel(h) + ' ' + v + '회">' +
+      var on = pick.mode === 'hour' && pick.hour === h;
+      var dim = pickedHours.indexOf(h) !== -1;
+      html += '<button type="button" class="hbar' + (h === ds.topHour ? ' peak' : '') + (dim ? ' in-slot' : '') + '" data-hour="' + h + '"' +
+        ' aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + hourLabel(h) + ' ' + v + '회">' +
         '<span class="hbar-val">' + v + '</span>' +
-        '<span class="hbar-fill" style="height:' + pct + '%"></span></div>';
+        '<span class="hbar-fill" style="height:' + pct + '%"></span></button>';
     }
-    $('#hoursChart').innerHTML = html;
+    chartEl.innerHTML = html;
 
     var axis = '';
     for (var a = 0; a < 24; a++) {
       axis += '<span>' + (a % 3 === 0 ? a : '') + '</span>';
     }
-    $('#hoursAxis').innerHTML = axis;
+    axisEl.innerHTML = axis;
 
     var peak = ds.hours[ds.topHour];
     var share = ds.plays ? Math.round(peak / ds.plays * 100) : 0;
@@ -2701,6 +2901,9 @@
     $('#hoursNote').innerHTML =
       '가장 많이 들은 시간은 <strong>' + hourLabel(ds.topHour) + '</strong> (' + num(peak) + '회, 전체의 ' + share + '%)' +
       ' · <span style="color:var(--muted)">' + best[0] + ' 시간대에 ' + Math.round(best[1] / (ds.plays || 1) * 100) + '%를 들었어요</span>';
+
+    renderHourTopSongs(ds, pick);
+    bindHourControls(ds);
   }
 
   function renderTopTracks() {
@@ -4873,6 +5076,106 @@
     }
   }
 
+  /* 시간대(기록에 담긴 slot)별로 가장 많이 들은 곡 — 친구 파일처럼 곡별 시간 정보가 없을 때 */
+  function slotTopFromEntries(entries) {
+    var bySlot = {};
+    entries.forEach(function (e) {
+      if (e.timeUnknown || !e.song) return;
+      var slot = e.slot && SLOT_BY_ID[e.slot] ? e.slot : '';
+      if (!slot) return;
+      bySlot[slot] = bySlot[slot] || {};
+      var k = trackKey(e.song, e.artist);
+      if (!bySlot[slot][k]) bySlot[slot][k] = { title: e.song, artist: e.artist || '', count: e.plays || 1 };
+      else bySlot[slot][k].count += (e.plays || 1);
+    });
+    var out = {};
+    Object.keys(bySlot).forEach(function (slot) {
+      var rows = Object.keys(bySlot[slot]).map(function (k) { return bySlot[slot][k]; });
+      rows.sort(function (a, b) { return b.count - a.count || String(a.title).localeCompare(String(b.title)); });
+      out[slot] = { top: rows[0], total: rows.reduce(function (s, r) { return s + r.count; }, 0) };
+    });
+    return out;
+  }
+
+  function timeTopTableHTML(rows, map) {
+    return '<table class="dt stack"><thead><tr><th>시간대</th><th>가장 많이 들은 곡</th><th>재생</th><th>감정</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td class="nm" data-th="시간대">' + esc(r.label) +
+            ' <span style="color:var(--muted);font-size:10.5px;font-weight:500">' + esc(r.range) + '</span></td>' +
+          '<td data-th="가장 많이 들은 곡">' + (r.song
+            ? '<b>' + esc(r.song) + '</b>' + (r.artist ? ' <span style="color:var(--muted);font-size:11px">' + esc(r.artist) + '</span>' : '')
+            : '<span style="color:var(--muted)">기록 없음</span>') + '</td>' +
+          '<td class="num" data-th="그 시간대 재생">' + (r.count != null
+            ? num(r.count) + '회' + (r.total ? ' <span style="color:var(--muted);font-size:10.5px">(' + Math.round(r.count / r.total * 100) + '%)</span>' : '')
+            : '-') + '</td>' +
+          '<td data-th="감정">' + (r.song ? trackMoodBadgeHTML(map, r.song, r.artist) : '-') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  /* 함께 보기의 사람 필터에 맞춰 시간대별 최다 곡을 보여 준다.
+     재생 시각이 있는 기록만 세고, 시각이 없는 참여자는 지어내지 않고 그대로 알린다. */
+  function renderPeopleTimeTop(people, scopePerson) {
+    var box = $('#peopleTimeTop');
+    var noteEl = $('#peopleTimeNote');
+    if (!box) return;
+    var map = moodMapForTracks();
+    var rows = [], note = '';
+
+    if (scopePerson && !scopePerson.mine) {
+      var timed = scopePerson.entries.filter(function (e) {
+        return !e.timeUnknown && e.song && e.slot && SLOT_BY_ID[e.slot];
+      });
+      if (!timed.length) {
+        box.innerHTML = '<div class="notebox" style="border-color:var(--line)">' +
+          '<b>' + esc(personLabel(scopePerson)) + '의 기록에는 재생 시각이 없어요.</b>' +
+          '<div style="margin-top:5px;color:var(--ink-soft)">받은 파일에 곡이 시작된 시각이 담겨 있지 않아서 시간대별 곡을 계산할 수 없어요. 시각을 지어내지 않고, 곡·감정 통계는 위에서 그대로 보여 줍니다.</div>' +
+          '<div style="margin-top:5px;color:var(--muted);font-size:11.5px">원래 시청 기록(YouTube Music watch-history.json)을 주면 시간대까지 분석할 수 있어요.</div></div>';
+        if (noteEl) noteEl.textContent = '';
+        return;
+      }
+      var bySlot = slotTopFromEntries(timed);
+      rows = SLOTS.map(function (s) {
+        var d = bySlot[s.id];
+        return {
+          label: s.short, range: s.label.slice(s.short.length).trim(),
+          song: d && d.top ? d.top.title : '', artist: d && d.top ? d.top.artist : '',
+          count: d && d.top ? d.top.count : null, total: d ? d.total : 0
+        };
+      });
+      note = personLabel(scopePerson) + '의 기록 중 시간대가 있는 ' + num(timed.length) + '곡 기준이에요. 곡별 0~23시 정보는 없어 기록에 담긴 시간대로만 나눴어요.';
+    } else {
+      var ds = state.dataset;
+      if (!ds || !Number(ds.exactPlays)) {
+        box.innerHTML = '<div class="notebox" style="border-color:var(--line)">' +
+          '<b>재생 시각이 있는 기록이 없어요.</b>' +
+          '<div style="margin-top:5px;color:var(--ink-soft)">YouTube Music·Spotify처럼 곡이 시작된 시각이 담긴 파일을 올리면 여기에 시간대별 곡이 나와요.</div></div>';
+        if (noteEl) noteEl.textContent = '';
+        return;
+      }
+      rows = SLOTS.map(function (s) {
+        var top = topSongsInHours(ds, s.hours, 1)[0];
+        var total = 0;
+        s.hours.forEach(function (h) { total += ds.hours[h] || 0; });
+        return {
+          label: s.short, range: s.label.slice(s.short.length).trim(),
+          song: top ? top.title : '', artist: top ? top.artist : '',
+          count: top ? top.count : null, total: total
+        };
+      });
+      var noTime = Math.max(0, (Number(ds.plays) || 0) - (Number(ds.exactPlays) || 0));
+      var lacking = people.filter(function (p) {
+        if (p.mine || !p.entries.length) return false;
+        return !p.entries.some(function (e) { return !e.timeUnknown && e.slot; });
+      }).map(personLabel);
+      note = (state.fromSeed ? '참여자 A' : '내 기록') + '의 실제 재생 시각(' + num(ds.exactPlays) + '회)으로 계산했어요.' +
+        (noTime ? ' 시각이 없는 ' + num(noTime) + '회는 빠졌어요.' : '') +
+        (lacking.length ? ' ' + lacking.join(', ') + ' 기록에는 재생 시각이 없어 시간대별 곡을 낼 수 없어요.' : '') +
+        ' 시간을 골라 자세히 보려면 분석 탭의 ‘시간대별 청취’를 눌러 주세요.';
+    }
+    box.innerHTML = timeTopTableHTML(rows, map);
+    if (noteEl) noteEl.textContent = note;
+  }
+
   function renderDataStats() {
     var col = collectAll();
     var people = col.people;
@@ -5005,6 +5308,7 @@
 
     renderPeopleFilter(people);
     renderPeopleCompare(people);
+    renderPeopleTimeTop(people, scopePerson);
 
     var note = $('#dataNote');
     if (note) {
